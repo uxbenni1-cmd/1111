@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Rush Hour">
+  <title>Rush Hour</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0f0f1a;
+      --surface: #1c1c2e;
+      --border:  #3a3a55;
+      --red:     #e74c3c;
+      --green:   #2ecc71;
+      --muted:   #8888aa;
+    }
+
+    body {
+      background: var(--bg);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: max(env(safe-area-inset-top), 24px) 16px
+               max(env(safe-area-inset-bottom), 20px);
+      -webkit-user-select: none;
+      user-select: none;
+      overscroll-behavior: none;
+    }
+
+    /* ── Header ── */
+    .hd { text-align: center; margin-bottom: 18px; }
+    .hd h1 {
+      font-size: clamp(26px, 7vw, 34px);
+      font-weight: 900;
+      letter-spacing: 5px;
+      background: linear-gradient(135deg, #e74c3c, #f39c12);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hd p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+    /* ── Level dots ── */
+    .lvl-bar {
+      display: flex; gap: 8px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .lvl-btn {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px; font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all .2s;
+      padding: 0;
+    }
+    .lvl-btn:active  { transform: scale(.9); }
+    .lvl-btn.active  { background: var(--red);   border-color: var(--red);   color: #fff; }
+    .lvl-btn.solved  { border-color: var(--green); color: var(--green); }
+    .lvl-btn.active.solved { background: var(--green); border-color: var(--green); color: #fff; }
+
+    /* ── Stats bar ── */
+    .stats { display: flex; gap: 14px; margin-bottom: 18px; }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 20px;
+      font-size: 14px; font-weight: 700;
+      min-width: 100px; text-align: center;
+    }
+    .stat em { color: var(--muted); font-style: normal; font-weight: 400; font-size: 12px; display: block; }
+
+    /* ── Board wrap ── */
+    .board-wrap { position: relative; margin-bottom: 22px; }
+
+    /* exit arrow */
+    .exit-arrow {
+      position: absolute;
+      right: -30px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(46,204,113,.15);
+      border: 2px solid rgba(46,204,113,.5);
+      border-radius: 0 10px 10px 0;
+      color: var(--green);
+      font-size: 14px; font-weight: 900;
+      width: 26px;
+    }
+
+    /* ── Board ── */
+    #board {
+      position: relative;
+      background: var(--surface);
+      border: 3px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    /* subtle row-2 exit highlight inside board */
+    .exit-row-bg {
+      position: absolute;
+      left: 0; right: 0;
+      background: rgba(46,204,113,.04);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* grid lines */
+    .gl {
+      position: absolute;
+      background: rgba(255,255,255,.05);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* ── Cars ── */
+    .car {
+      position: absolute;
+      border-radius: 9px;
+      cursor: grab;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 14px;
+      color: rgba(255,255,255,.85);
+      border: 2px solid rgba(255,255,255,.18);
+      box-shadow: 0 3px 10px rgba(0,0,0,.45),
+                  inset 0 1px 0 rgba(255,255,255,.22);
+      touch-action: none;
+      z-index: 10;
+      transition: box-shadow .12s;
+    }
+    .car.dragging {
+      cursor: grabbing;
+      z-index: 50;
+      box-shadow: 0 10px 28px rgba(0,0,0,.65),
+                  inset 0 1px 0 rgba(255,255,255,.22);
+    }
+    .car.player { box-shadow: 0 3px 14px rgba(231,76,60,.55), inset 0 1px 0 rgba(255,255,255,.22); }
+    .car.player.dragging { box-shadow: 0 10px 28px rgba(231,76,60,.75), inset 0 1px 0 rgba(255,255,255,.22); }
+
+    /* tiny arrow inside cars to show direction */
+    .car::after {
+      content: attr(data-dir);
+      font-size: 11px;
+      opacity: .55;
+      position: absolute;
+      bottom: 4px;
+      right: 5px;
+    }
+
+    /* ── Buttons ── */
+    .actions { display: flex; gap: 12px; justify-content: center; }
+    .btn {
+      padding: 13px 30px;
+      border: none; border-radius: 30px;
+      font-size: 15px; font-weight: 700;
+      font-family: inherit; cursor: pointer;
+      transition: opacity .15s, transform .1s;
+    }
+    .btn:active { transform: scale(.95); }
+    .btn-reset { background: var(--red); color: #fff; }
+    .btn-next  { background: var(--green); color: #fff; }
+
+    /* ── Win overlay ── */
+    #win {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      z-index: 200;
+      align-items: center; justify-content: center;
+      padding: 24px;
+    }
+    #win.show { display: flex; }
+
+    .win-card {
+      background: var(--surface);
+      border: 2px solid var(--green);
+      border-radius: 26px;
+      padding: 44px 32px;
+      text-align: center;
+      max-width: 320px; width: 100%;
+      animation: pop .35s cubic-bezier(.34,1.56,.64,1);
+    }
+    @keyframes pop {
+      from { transform: scale(.6); opacity: 0; }
+      to   { transform: scale(1);  opacity: 1; }
+    }
+    .win-card .emo  { font-size: 68px; margin-bottom: 10px; }
+    .win-card h2    { font-size: 30px; margin-bottom: 8px; }
+    .win-card p     { color: var(--muted); margin-bottom: 26px; font-size: 15px; }
+    .win-btns { display: flex; gap: 12px; justify-content: center; }
+  </style>
+</head>
+<body>
+
+<div class="hd">
+  <h1>RUSH HOUR</h1>
+  <p>Bringe das rote Auto zur Ausfahrt! →</p>
+</div>
+
+<div class="lvl-bar" id="lvlBar"></div>
+
+<div class="stats">
+  <div class="stat" id="sLvl"><em>Level</em><span id="sLvlNum">1</span></div>
+  <div class="stat" id="sMov"><em>Züge</em><span id="sMovNum">0</span></div>
+</div>
+
+<div class="board-wrap">
+  <div id="board"></div>
+  <div class="exit-arrow" id="exitArrow">▶</div>
+</div>
+
+<div class="actions">
+  <button class="btn btn-reset" onclick="resetLevel()">↺ Neustart</button>
+  <button class="btn btn-next"  id="btnNext" style="display:none" onclick="nextLevel()">Weiter →</button>
+</div>
+
+<div id="win">
+  <div class="win-card">
+    <div class="emo">🎉</div>
+    <h2>Geschafft!</h2>
+    <p id="winMsg"></p>
+    <div class="win-btns">
+      <button class="btn btn-reset" onclick="resetLevel(); closeWin()">↺ Nochmal</button>
+      <button class="btn btn-next" id="winNext" onclick="nextLevel(); closeWin()">Weiter →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ────────────────────────────────────────────
+// LEVEL DATA
+// {id, r(ow), c(ol), l(ength), h(orizontal), p(layer)}
+// Horizontal car: occupies (r, c..c+l-1)
+// Vertical   car: occupies (r..r+l-1, c)
+// Exit: right side of row 2 (col 5)
+// ────────────────────────────────────────────
+const LEVELS = [
+  // ── Level 1 ── A↑, X→  (2 Züge)
+  {
+    cars: [
+      {id:'X', r:2, c:0, l:2, h:1, p:1},   // rotes Auto
+      {id:'A', r:1, c:2, l:2, h:0},          // blockiert X
+      {id:'B', r:0, c:4, l:2, h:0},          // Füller
+      {id:'C', r:3, c:0, l:3, h:1},          // Füller
+      {id:'D', r:4, c:4, l:2, h:0},          // Füller
+    ]
+  },
+
+  // ── Level 2 ── A↑, B↓, X→  (3 Züge)
+  {
+    cars: [
+      {id:'X', r:2, c:0, l:2, h:1, p:1},
+      {id:'A', r:1, c:2, l:2, h:0},
+      {id:'B', r:2, c:4, l:2, h:0},
+      {id:'C', r:0, c:0, l:2, h:1},
+      {id:'D', r:4, c:1, l:2, h:0},
+      {id:'E', r:0, c:5, l:2, h:0},
+    ]
+  },
+
+  // ── Level 3 ── B→, A↑, C↓, X→  (4 Züge)
+  // B(0,2-3) blockiert A; C(2-3,4) blockiert X
+  {
+    cars: [
+      {id:'X', r:2, c:0, l:2, h:1, p:1},
+      {id:'A', r:1, c:2, l:2, h:0},
+      {id:'B', r:0, c:2, l:2, h:1},
+      {id:'C', r:2, c:4, l:2, h:0},
+      {id:'D', r:1, c:4, l:2, h:1},
+      {id:'E', r:4, c:0, l:2, h:1},
+    ]
+  },
+
+  // ── Level 4 ── F←, C↓↓, B→, A↑, X→  (5 Züge)
+  // F(4,3-4) verhindert, dass C runter kann
+  {
+    cars: [
+      {id:'X', r:2, c:0, l:2, h:1, p:1},
+      {id:'A', r:1, c:2, l:2, h:0},
+      {id:'B', r:0, c:2, l:2, h:1},
+      {id:'C', r:2, c:4, l:2, h:0},
+      {id:'F', r:4, c:3, l:2, h:1},
+      {id:'D', r:3, c:0, l:2, h:1},
+    ]
+  },
+
+  // ── Level 5 ── F←, G←, C↓↓, B→, A↑, X→  (6 Züge)
+  // F + G müssen beide weg, damit C nach unten kann
+  {
+    cars: [
+      {id:'X', r:2, c:0, l:2, h:1, p:1},
+      {id:'A', r:1, c:2, l:2, h:0},
+      {id:'B', r:0, c:2, l:2, h:1},
+      {id:'C', r:2, c:4, l:2, h:0},
+      {id:'F', r:4, c:3, l:2, h:1},
+      {id:'G', r:5, c:3, l:2, h:1},
+      {id:'D', r:0, c:5, l:2, h:0},
+    ]
+  },
+
+  // ── Level 6 ── B-LKW→→→, A↑, C↓, D-LKW↓, X→  (5 Züge, knifflig)
+  // B ist ein 3er-LKW der 3 Felder nach rechts muss
+  // E blockiert A nach unten
+  {
+    cars: [
+      {id:'X', r:2, c:0, l:2, h:1, p:1},
+      {id:'A', r:1, c:2, l:2, h:0},
+      {id:'B', r:0, c:0, l:3, h:1},   // LKW, blockiert A nach oben
+      {id:'C', r:2, c:3, l:2, h:0},   // blockiert X bei Spalte 3
+      {id:'D', r:2, c:4, l:3, h:0},   // LKW, blockiert X bei Spalte 4
+      {id:'E', r:3, c:1, l:2, h:1},   // blockiert A nach unten
+    ]
+  },
+];
+
+// ────────────────────────────────────────────
+// CAR COLORS
+// ────────────────────────────────────────────
+const COLORS = {
+  X: 'linear-gradient(150deg,#e74c3c,#c0392b)',
+  A: 'linear-gradient(150deg,#3498db,#2980b9)',
+  B: 'linear-gradient(150deg,#f39c12,#d68910)',
+  C: 'linear-gradient(150deg,#9b59b6,#8e44ad)',
+  D: 'linear-gradient(150deg,#1abc9c,#16a085)',
+  E: 'linear-gradient(150deg,#e67e22,#ca6f1e)',
+  F: 'linear-gradient(150deg,#27ae60,#1e8449)',
+  G: 'linear-gradient(150deg,#2e86de,#1a5ca8)',
+};
+
+// ────────────────────────────────────────────
+// STATE
+// ────────────────────────────────────────────
+let lvlIdx  = 0;
+let cars    = [];
+let moves   = 0;
+let solved  = new Set();
+let cellSz  = 54;
+const PAD   = 3;
+
+// ────────────────────────────────────────────
+// INIT / LEVEL LOAD
+// ────────────────────────────────────────────
+function init() {
+  recalcCellSize();
+  buildLvlBar();
+  loadLevel(0);
+}
+
+function recalcCellSize() {
+  const maxW = Math.min(window.innerWidth - 80, 360);
+  cellSz = Math.floor(maxW / 6);
+}
+
+function loadLevel(idx) {
+  lvlIdx = idx;
+  cars   = LEVELS[idx].cars.map(c => ({...c}));
+  moves  = 0;
+  renderBoard();
+  updateStats();
+  buildLvlBar();
+  document.getElementById('btnNext').style.display = 'none';
+}
+
+function resetLevel() { loadLevel(lvlIdx); }
+
+function nextLevel() {
+  if (lvlIdx < LEVELS.length - 1) loadLevel(lvlIdx + 1);
+}
+
+function closeWin() {
+  document.getElementById('win').classList.remove('show');
+}
+
+// ────────────────────────────────────────────
+// LEVEL BAR
+// ────────────────────────────────────────────
+function buildLvlBar() {
+  const bar = document.getElementById('lvlBar');
+  bar.innerHTML = '';
+  LEVELS.forEach((_, i) => {
+    const b = document.createElement('button');
+    b.className = 'lvl-btn'
+      + (i === lvlIdx   ? ' active'  : '')
+      + (solved.has(i)  ? ' solved'  : '');
+    b.textContent = i + 1;
+    b.onclick = () => loadLevel(i);
+    bar.appendChild(b);
+  });
+}
+
+// ────────────────────────────────────────────
+// RENDER BOARD
+// ────────────────────────────────────────────
+function renderBoard() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+
+  const size = cellSz * 6;
+  board.style.width  = size + 'px';
+  board.style.height = size + 'px';
+
+  // grid lines
+  for (let i = 1; i < 6; i++) {
+    const h = mk('div','gl');
+    h.style.cssText = `left:0;right:0;top:${i*cellSz}px;height:1px;`;
+    board.appendChild(h);
+    const v = mk('div','gl');
+    v.style.cssText = `top:0;bottom:0;left:${i*cellSz}px;width:1px;`;
+    board.appendChild(v);
+  }
+
+  // exit row highlight (row 2)
+  const hl = mk('div','exit-row-bg');
+  hl.style.top    = (2 * cellSz) + 'px';
+  hl.style.height = cellSz + 'px';
+  board.appendChild(hl);
+
+  // position exit arrow
+  const arrow = document.getElementById('exitArrow');
+  arrow.style.top    = (2 * cellSz) + 'px';
+  arrow.style.height = cellSz + 'px';
+
+  // cars
+  cars.forEach(car => spawnCar(car, board));
+}
+
+function spawnCar(car, board) {
+  const el = document.createElement('div');
+  el.className = 'car' + (car.p ? ' player' : '');
+  el.id        = 'c-' + car.id;
+
+  const w = car.h ? car.l * cellSz - PAD*2 : cellSz - PAD*2;
+  const h = car.h ? cellSz - PAD*2          : car.l * cellSz - PAD*2;
+  el.style.width      = w + 'px';
+  el.style.height     = h + 'px';
+  el.style.background = COLORS[car.id] || '#555';
+  el.textContent      = car.p ? '' : car.id;
+  el.dataset.dir      = car.h ? '◀▶' : '▲▼';
+
+  posEl(el, car);
+  attachDrag(el, car);
+  board.appendChild(el);
+}
+
+function posEl(el, car) {
+  el.style.left = (car.c * cellSz + PAD) + 'px';
+  el.style.top  = (car.r * cellSz + PAD) + 'px';
+}
+
+function snapCar(car) {
+  const el = document.getElementById('c-' + car.id);
+  if (el) posEl(el, car);
+}
+
+// ────────────────────────────────────────────
+// STATS
+// ────────────────────────────────────────────
+function updateStats() {
+  document.getElementById('sLvlNum').textContent = lvlIdx + 1;
+  document.getElementById('sMovNum').textContent = moves;
+}
+
+// ────────────────────────────────────────────
+// COLLISION / DRAG RANGE
+// ────────────────────────────────────────────
+function getOccupied(excludeId) {
+  const s = new Set();
+  cars.forEach(c => {
+    if (c.id === excludeId) return;
+    for (let i = 0; i < c.l; i++)
+      s.add(c.h ? `${c.r},${c.c+i}` : `${c.r+i},${c.c}`);
+  });
+  return s;
+}
+
+function calcRange(car) {
+  const occ = getOccupied(car.id);
+  if (car.h) {
+    let lo = 0, hi = 6 - car.l;
+    for (let col = car.c - 1; col >= 0; col--)
+      if (occ.has(`${car.r},${col}`)) { lo = col + 1; break; }
+    for (let col = car.c + car.l; col < 6; col++)
+      if (occ.has(`${car.r},${col}`)) { hi = col - car.l; break; }
+    return {lo, hi};
+  } else {
+    let lo = 0, hi = 6 - car.l;
+    for (let row = car.r - 1; row >= 0; row--)
+      if (occ.has(`${row},${car.c}`)) { lo = row + 1; break; }
+    for (let row = car.r + car.l; row < 6; row++)
+      if (occ.has(`${row},${car.c}`)) { hi = row - car.l; break; }
+    return {lo, hi};
+  }
+}
+
+// ────────────────────────────────────────────
+// DRAG
+// ────────────────────────────────────────────
+function attachDrag(el, car) {
+  let sx, sy, sp, lo, hi, dragging = false;
+
+  function start(cx, cy) {
+    sx = cx; sy = cy;
+    sp = car.h ? car.c : car.r;
+    ({lo, hi} = calcRange(car));
+    dragging = true;
+    el.classList.add('dragging');
+  }
+
+  function move(cx, cy) {
+    if (!dragging) return;
+    if (car.h) {
+      const raw = sp + (cx - sx) / cellSz;
+      el.style.left = (Math.max(lo, Math.min(hi, raw)) * cellSz + PAD) + 'px';
+    } else {
+      const raw = sp + (cy - sy) / cellSz;
+      el.style.top  = (Math.max(lo, Math.min(hi, raw)) * cellSz + PAD) + 'px';
+    }
+  }
+
+  function end() {
+    if (!dragging) return;
+    dragging = false;
+    el.classList.remove('dragging');
+
+    let moved = false;
+    if (car.h) {
+      const cur = parseFloat(el.style.left) - PAD;
+      const nw  = Math.max(lo, Math.min(hi, Math.round(cur / cellSz)));
+      if (nw !== sp) { car.c = nw; moved = true; }
+    } else {
+      const cur = parseFloat(el.style.top) - PAD;
+      const nw  = Math.max(lo, Math.min(hi, Math.round(cur / cellSz)));
+      if (nw !== sp) { car.r = nw; moved = true; }
+    }
+    snapCar(car);
+
+    if (moved) {
+      moves++;
+      updateStats();
+      checkWin();
+    }
+  }
+
+  // Touch
+  el.addEventListener('touchstart',  e => { e.preventDefault(); const t = e.touches[0];        start(t.clientX, t.clientY); }, {passive:false});
+  el.addEventListener('touchmove',   e => { e.preventDefault(); const t = e.touches[0];        move(t.clientX,  t.clientY); }, {passive:false});
+  el.addEventListener('touchend',    e => { e.preventDefault(); end(); }, {passive:false});
+  el.addEventListener('touchcancel', e => { e.preventDefault(); end(); }, {passive:false});
+
+  // Mouse
+  el.addEventListener('mousedown', e => {
+    e.preventDefault();
+    start(e.clientX, e.clientY);
+    const mm = e2 => move(e2.clientX, e2.clientY);
+    const mu = ()  => { end(); document.removeEventListener('mousemove', mm); document.removeEventListener('mouseup', mu); };
+    document.addEventListener('mousemove', mm);
+    document.addEventListener('mouseup',   mu);
+  });
+}
+
+// ────────────────────────────────────────────
+// WIN CHECK
+// ────────────────────────────────────────────
+function checkWin() {
+  const p = cars.find(c => c.p);
+  if (p && p.r === 2 && p.c + p.l - 1 >= 5) {
+    setTimeout(showWin, 200);
+  }
+}
+
+function showWin() {
+  solved.add(lvlIdx);
+  buildLvlBar();
+
+  const hasNext = lvlIdx < LEVELS.length - 1;
+  document.getElementById('winMsg').textContent =
+    `Level ${lvlIdx+1} in ${moves} Zügen gelöst!`;
+  document.getElementById('winNext').style.display  = hasNext ? '' : 'none';
+  document.getElementById('btnNext').style.display  = hasNext ? '' : 'none';
+  document.getElementById('win').classList.add('show');
+}
+
+// ────────────────────────────────────────────
+// UTILS
+// ────────────────────────────────────────────
+function mk(tag, cls) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  return el;
+}
+
+// ────────────────────────────────────────────
+// BOOT
+// ────────────────────────────────────────────
+window.addEventListener('load', init);
+window.addEventListener('resize', () => {
+  recalcCellSize();
+  renderBoard();
+});
+</script>
+</body>
+</html>
