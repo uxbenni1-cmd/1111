@@ -176,9 +176,7 @@
     #win {
       display: none;
       position: fixed; inset: 0;
-      background: rgba(0,0,0,.72);
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
+      background: rgba(0,0,0,.82);
       z-index: 200;
       align-items: center; justify-content: center;
       padding: 24px;
@@ -607,9 +605,13 @@ function mk(tag, cls) {
 // BOOT
 // ────────────────────────────────────────────
 window.addEventListener('load', init);
+let resizeTimer;
 window.addEventListener('resize', () => {
-  recalcCellSize();
-  renderBoard();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    recalcCellSize();
+    renderBoard();
+  }, 120);
 });
 </script>
 </body>
